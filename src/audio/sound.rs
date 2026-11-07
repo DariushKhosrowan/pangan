@@ -515,62 +515,13 @@ impl Sounds {
     }
 }
 
-/// Find a playable command for a WAV file at the given volume (0-100).
-fn play_command(path: &std::path::Path, volume: u8) -> Option<Vec<String>> {
-    let vol = (volume as f32 / 100.0).clamp(0.0, 1.0);
-    for player in ["paplay", "pw-play", "aplay", "ffplay"] {
-        if which(player) {
-            let args: Vec<String> = match player {
-                "paplay" => vec![
-                    player.into(),
-                    "--volume".into(),
-                    ((vol * 65535.0) as u32).to_string(),
-                    path.display().to_string(),
-                ],
-                "pw-play" => vec![
-                    player.into(),
-                    "--volume".into(),
-                    format!("{vol:.2}"),
-                    path.display().to_string(),
-                ],
-                "ffplay" => vec![
-                    player.into(),
-                    "-nodisp".into(),
-                    "-autoexit".into(),
-                    "-loglevel".into(),
-                    "quiet".into(),
-                    "-volume".into(),
-                    ((vol * 100.0) as u32).to_string(),
-                    path.display().to_string(),
-                ],
-                _ => vec![player.into(), path.display().to_string()],
-            };
-            return Some(args);
-        }
-    }
-    None
-}
-
-fn which(cmd: &str) -> bool {
-    std::process::Command::new("sh")
-        .arg("-c")
-        .arg(format!("command -v {cmd} >/dev/null 2>&1"))
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
-}
-
-/// Play a WAV file at the given volume (0-100), spawned detached so it never
-/// blocks the UI.
+/// Play a WAV file at the given volume (0-100).
+///
+/// Playback is delegated to the pure-Rust rodio engine (`crate::audio::player`)
+/// — no external player binaries are spawned. It never blocks the UI and
+/// silently does nothing if no audio device is available.
 pub fn play(path: &std::path::Path, volume: u8) {
-    if let Some(args) = play_command(path, volume) {
-        let _ = std::process::Command::new(&args[0])
-            .args(&args[1..])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn();
-    }
+    crate::audio::player::play(path, volume);
 }
 
 /// Play at the default/current volume (kept for backward compatibility in tests).

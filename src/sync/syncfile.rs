@@ -433,12 +433,6 @@ fn hostname() -> String {
             return name.trim().to_string();
         }
     }
-    if let Ok(out) = std::process::Command::new("hostname").output() {
-        let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        if !name.is_empty() {
-            return name;
-        }
-    }
     "Pangan device".to_string()
 }
 

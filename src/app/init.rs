@@ -153,71 +153,9 @@ fn resolve_theme(pref: &str) -> &'static str {
     if pref == "dark" {
         return "dark";
     }
-    // system -> ask the desktop, then fall back to light.
-    theme_from_portal()
-        .or_else(theme_from_gsettings)
-        .unwrap_or("light")
-}
-
-/// Read the colour preference from the XDG desktop portal.
-///
-/// Returns Some("dark") or Some("light"), and None when the desktop has no
-/// preference. The portal encodes it as 0 (no preference), 1 (dark) or 2
-/// (light). Zero must not be mistaken for dark: that is exactly the bug that
-/// made the app open dark right after the user had chosen light.
-fn theme_from_portal() -> Option<&'static str> {
-    let out = std::process::Command::new("gdbus")
-        .args([
-            "call",
-            "--session",
-            "--dest",
-            "org.freedesktop.portal.Desktop",
-            "--object-path",
-            "/org/freedesktop/portal/desktop",
-            "--method",
-            "org.freedesktop.portal.Settings.ReadOne",
-            "org.freedesktop.appearance",
-            "color-scheme",
-        ])
-        .output()
-        .ok()?;
-    let s = String::from_utf8_lossy(&out.stdout);
-    if s.contains("uint32 2") {
-        return Some("light");
-    }
-    if s.contains("uint32 1") {
-        return Some("dark");
-    }
-    None
-}
-
-/// Read the colour preference from GTK settings, for desktops that do not
-/// expose the portal's colour-scheme key.
-fn theme_from_gsettings() -> Option<&'static str> {
-    let out = std::process::Command::new("gsettings")
-        .args(["get", "org.gnome.desktop.interface", "color-scheme"])
-        .output()
-        .ok()?;
-    let s = String::from_utf8_lossy(&out.stdout);
-    if s.contains("prefer-dark") {
-        return Some("dark");
-    }
-    if s.contains("prefer-light") {
-        return Some("light");
-    }
-    // Older desktops encode the preference in the theme name instead.
-    let theme = std::process::Command::new("gsettings")
-        .args(["get", "org.gnome.desktop.interface", "gtk-theme"])
-        .output()
-        .ok()?;
-    let t = String::from_utf8_lossy(&theme.stdout).to_lowercase();
-    if t.contains("dark") {
-        return Some("dark");
-    }
-    if t.contains("light") {
-        return Some("light");
-    }
-    None
+    // system -> ask the desktop (pure Rust, no gdbus/gsettings subprocess),
+    // then fall back to light.
+    crate::platform::theme::system_color_scheme().unwrap_or("light")
 }
 
 // ---------------------------------------------------------------------------
@@ -240,26 +178,14 @@ fn apply_snapshot(win: &PanganWindow, shared: &Shared) {
 /// Open an http(s) URL in the user's default browser.
 ///
 /// Only http(s) is accepted, so a stray string can never launch a local binary.
-/// Used by the About links and by the sign-in flow, which opens Google's device
-/// page for the user rather than making them copy a URL by hand.
+/// Uses the pure-Rust `open` crate — no `xdg-open`/`open`/`explorer`
+/// subprocesses. Used by the About links and by the sign-in flow, which opens
+/// Google's device page for the user rather than making them copy a URL by hand.
 pub fn open_in_browser(url: &str) {
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         return;
     }
-    #[cfg(target_os = "linux")]
-    let opener = "xdg-open";
-    #[cfg(target_os = "macos")]
-    let opener = "open";
-    #[cfg(target_os = "windows")]
-    let opener = "explorer";
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    let opener = "open";
-
-    let _ = std::process::Command::new(opener)
-        .arg(url)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn();
+    let _ = open::that_detached(url);
 }
 
 /// Flush pending changes before the app goes away.
@@ -2167,86 +2093,18 @@ fn describe_last_sync(last: i64, now: i64, en: bool) -> Option<String> {
 ///
 /// The network call must not happen on the UI thread: a slow Drive request
 /// would freeze the countdown, which is the one thing this app cannot do.
-/// The device-code fallback sign-in.
-///
-/// Used only when the client id cannot do a loopback redirect, which means the
-/// user registered a "TVs and Limited Input devices" client. It is the same
-/// flow as before: show a code, open the page, poll until approved. The app
-/// still needs the user to type eight characters, which is why the loopback
-/// flow is preferred — but a working sign-in beats a blocked one.
-/// Put text on the system clipboard, returning whether it worked.
-///
-/// Linux desktops vary wildly here, so this tries the in-process X11 selection
-/// first (no external tool needed, which is the common case on a minimal
-/// install), then the usual command-line helpers. Returning a bool is the point:
-/// the caller must not tell the user it copied when it did not.
+/// Copy text to the system clipboard using the pure-Rust `arboard` crate —
+/// no external binaries (`xclip`, `xsel`, `wl-copy`, `pbcopy`, `clip`).
+/// Returns whether the copy actually succeeded; the caller must not tell the
+/// user it copied when it did not.
 fn copy_to_clipboard(text: &str) -> bool {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
     {
-        // No external binary required: talk to the X server directly. This is
-        // what wl-copy/xclip do, minus the dependency.
-        if let Ok(mut cb) = arboard::Clipboard::new() {
-            if cb.set_text(text.to_string()).is_ok() {
-                return true;
-            }
-        }
-        // Fall back to the command-line tools for Wayland and odd setups.
-        for (prog, args) in [
-            ("wl-copy", vec![]),
-            ("xclip", vec!["-selection", "clipboard"]),
-            ("xsel", vec!["--clipboard", "--input"]),
-        ] {
-            let ok = std::process::Command::new(prog)
-                .args(&args)
-                .stdin(std::process::Stdio::piped())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn()
-                .and_then(|mut c| {
-                    use std::io::Write;
-                    if let Some(stdin) = c.stdin.as_mut() {
-                        let _ = stdin.write_all(text.as_bytes());
-                    }
-                    c.wait()
-                })
-                .map(|st| st.success())
-                .unwrap_or(false);
-            if ok {
-                return true;
-            }
-        }
-        false
-    }
-    #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("pbcopy")
-            .stdin(std::process::Stdio::piped())
-            .spawn()
-            .and_then(|mut c| {
-                use std::io::Write;
-                if let Some(stdin) = c.stdin.as_mut() {
-                    let _ = stdin.write_all(text.as_bytes());
-                }
-                c.wait()
-            })
-            .map(|st| st.success())
-            .unwrap_or(false)
-    }
-    #[cfg(target_os = "windows")]
-    {
-        // `clip` is present on every Windows install.
-        std::process::Command::new("clip")
-            .stdin(std::process::Stdio::piped())
-            .spawn()
-            .and_then(|mut c| {
-                use std::io::Write;
-                if let Some(stdin) = c.stdin.as_mut() {
-                    let _ = stdin.write_all(text.as_bytes());
-                }
-                c.wait()
-            })
-            .map(|st| st.success())
-            .unwrap_or(false)
+        use arboard::Clipboard;
+        let Ok(mut cb) = Clipboard::new() else {
+            return false;
+        };
+        cb.set_text(text.to_string()).is_ok()
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
@@ -2283,6 +2141,13 @@ fn sync_log(msg: &str) {
     crate::log::info(&format!("sync: {msg}"));
 }
 
+/// The device-code fallback sign-in.
+///
+/// Used only when the client id cannot do a loopback redirect, which means the
+/// user registered a "TVs and Limited Input devices" client. It is the same
+/// flow as before: show a code, open the page, poll until approved. The app
+/// still needs the user to type eight characters, which is why the loopback
+/// flow is preferred — but a working sign-in beats a blocked one.
 fn device_flow_sign_in(
     _client_id: &str,
     en: bool,

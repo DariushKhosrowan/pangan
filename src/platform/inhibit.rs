@@ -10,7 +10,7 @@ pub struct InhibitGuard {
     #[cfg(target_os = "windows")]
     _dummy: (),
     #[cfg(target_os = "macos")]
-    child: Option<std::process::Child>,
+    _assertion: Option<macos_io_assertion::IOAssertionHandle>,
 }
 
 /// Acquire an idle-inhibit. Returns `None` if unavailable (harmless).
@@ -48,12 +48,10 @@ pub fn acquire() -> Option<InhibitGuard> {
 
     #[cfg(target_os = "macos")]
     {
-        // caffeinate -d prevents display sleep.
-        let child = std::process::Command::new("caffeinate")
-            .arg("-d")
-            .spawn()
-            .ok()?;
-        Some(InhibitGuard { child: Some(child) })
+        // Pure-Rust IOKit power assertion — no `caffeinate` subprocess.
+        macos_io_assertion::acquire_prevent_display_sleep().map(|h| InhibitGuard {
+            _assertion: Some(h),
+        })
     }
 
     // Mobile: no idle-inhibit API; nothing to do. Present so the guard type
@@ -80,10 +78,58 @@ impl Drop for InhibitGuard {
         }
         #[cfg(target_os = "macos")]
         {
-            if let Some(mut child) = self.child.take() {
-                let _ = child.kill();
+            if let Some(h) = self._assertion.take() {
+                macos_io_assertion::release_prevent_display_sleep(h);
             }
         }
         // Linux: dropping the OwnedFd releases the logind inhibit.
+    }
+}
+
+/// IOKit power-assertion FFI (macOS). Replaces the `caffeinate -d`
+/// subprocess with a direct, pure-Rust call into IOKit's
+/// `IOPMAssertionCreateWithName` / `IOPMAssertionRelease` API.
+#[cfg(target_os = "macos")]
+mod macos_io_assertion {
+    use std::ffi::CString;
+
+    /// Opaque handle to an active power assertion.
+    pub struct IOAssertionHandle {
+        id: u32,
+    }
+
+    #[link(name = "IOKit.framework")]
+    extern "C" {
+        fn IOPMAssertionCreateWithName(
+            assertion_type: *const i8,
+            level: u32,
+            name: *const i8,
+            id: *mut u32,
+        ) -> i32;
+        fn IOPMAssertionRelease(id: u32) -> i32;
+    }
+
+    /// `kIOPMAssertionTypePreventUserIdleDisplaySleep` — keeps the display
+    /// awake and the user session unlocked during a focus block.
+    const ASSERTION_TYPE: &[u8] = b"PreventUserIdleDisplaySleep\0";
+
+    pub fn acquire_prevent_display_sleep() -> Option<IOAssertionHandle> {
+        let c_type = CString::new(ASSERTION_TYPE).ok()?;
+        let c_name = CString::new("Pangan focus session").ok()?;
+        let mut id: u32 = 0;
+        // kIOPMAssertionLevelOn = 255.
+        let rc =
+            unsafe { IOPMAssertionCreateWithName(c_type.as_ptr(), 255, c_name.as_ptr(), &mut id) };
+        if rc == 0 && id != 0 {
+            Some(IOAssertionHandle { id })
+        } else {
+            None
+        }
+    }
+
+    pub fn release_prevent_display_sleep(h: IOAssertionHandle) {
+        unsafe {
+            IOPMAssertionRelease(h.id);
+        }
     }
 }

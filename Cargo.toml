@@ -41,24 +41,26 @@ ureq = { version = "3", features = ["json"] }
 sha2 = "0.10"
 base64 = "0.22"
 getrandom = "0.2"
-# NOTE: `arboard` (clipboard) is desktop/Linux-only and is intentionally NOT a
-# blanket dependency — it has no Android/iOS backend and would fail to compile
-# for those targets. It is gated to Linux below (macOS uses pbcopy, Windows
-# uses clip).
+rodio = { version = "0.23.0", default-features = false, features = ["playback", "wav"] }
+open = "5.4.5"
+# NOTE: `arboard` (clipboard) is desktop-only and is intentionally NOT a blanket
+# dependency — it has no Android/iOS backend and would fail to compile for those
+# targets. It is gated to the three desktop targets below; mobile keeps its own
+# (no-op) clipboard path in the platform module.
 
-# --- Global hotkey (all three OS) -------------------------------
+# --- Global hotkey + clipboard (all three desktop OS) -------------
 [target.'cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))'.dependencies]
 global-hotkey = { version = "0.6", default-features = false }
+arboard = { version = "3.7.0", features = ["wayland-data-control"] }
 
 # --- Cross-platform notification --------------------------------
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 notify-rust = "4.11"
 
-# --- Linux: tray (ksni), inhibit (zbus), clipboard (arboard) -------
+# --- Linux: tray (ksni), inhibit (zbus) --------------------------
 [target.'cfg(target_os = "linux")'.dependencies]
 ksni = { version = "0.3.7", default-features = false, features = ["blocking", "async-io"] }
 zbus = { version = "5", default-features = false, features = ["blocking-api"] }
-arboard = "3.7.0"
 
 # --- Windows/macOS: tray (tray-icon) -----------------------------
 [target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]

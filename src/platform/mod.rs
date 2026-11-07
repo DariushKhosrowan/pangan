@@ -6,6 +6,7 @@ pub mod autostart;
 pub mod caps;
 pub mod inhibit;
 pub mod notify;
+pub mod theme;
 pub mod tray;
 
 /// Icon generation shared by tray implementations (golden Persian sun disc).
