@@ -1,0 +1,24 @@
+{
+  "name": "Pangan",
+  "short_name": "Pangan",
+  "description": "A free, open-source Pomodoro focus timer and productivity app with a Persian Jalali calendar, built with Rust & Slint.",
+  "lang": "en",
+  "start_url": "/pangan/",
+  "display": "standalone",
+  "background_color": "#16161f",
+  "theme_color": "#16161f",
+  "icons": [
+    {
+      "src": "/pangan/assets/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/pangan/assets/01-focus-timer.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

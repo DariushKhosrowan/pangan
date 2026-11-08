@@ -126,6 +126,7 @@ Find the latest available desktop and mobile packages and checksums on the **[Re
 | Platform | Easiest option | What you get |
 | --- | --- | --- |
 | Linux | **AppImage** `Pangan-<version>-x86_64.AppImage` | A single self-contained executable. Just download, `chmod +x`, run. No install required. |
+| Linux | **`.deb` installer** `pangan-linux-amd64.deb` | Debian/Ubuntu. Install with `sudo apt install ./pangan-linux-amd64.deb`. |
 | Linux | Plain binary `pangan-linux-x86_64` | Requires the system libraries listed below. |
 | Windows | **Portable ZIP** `Pangan-<version>-windows-x86_64-portable.zip` | Unzip anywhere; double-click `Pangan.exe`. No installer, no admin rights. |
 | Windows | Plain binary `pangan-windows-x86_64.exe` | Standalone executable (Qt-free, statically linked). |
@@ -145,6 +146,13 @@ That's it. You'll find Pangan in your app menu (or run `pangan`). Per-user
 install with no root: add `--user`. Handy options: `--user` (no root),
 `--appimage <path>` (use a downloaded AppImage), `--skip-deps` (never touch the
 package manager), `--autostart` (launch at login), `--dry-run` (preview).
+
+**`.deb` (Debian/Ubuntu)** — native package, installs with your package manager:
+
+```bash
+sudo apt install ./pangan-linux-amd64.deb    # or ./pangan-linux-arm64.deb on ARM64
+# Launch from your app menu, or run: pangan
+```
 
 **AppImage (alternative)** — no installation and no dependencies:
 

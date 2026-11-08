@@ -1,0 +1,69 @@
+name: Release
+
+# Automatic release builder. Runs *after* the Build workflow succeeds on a
+# version tag (v*) and assembles the GitHub Release from every artifact that
+# Build produced — including the .deb installers and .exe binaries — plus
+# checksums and auto-generated release notes.
+#
+# Triggering on `workflow_run` (instead of `push: tags`) lets this workflow
+# consume Build's uploaded artifacts directly, so the actual compilation stays
+# in one place (build.yml) and this file only assembles + publishes.
+on:
+  workflow_run:
+    workflows: [Build]
+    types: [completed]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: startsWith(github.event.workflow_run.head_branch, 'v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+          run-id: ${{ github.event.workflow_run.id }}
+
+      - name: Add install helpers
+        run: |
+          cp packaging/install.sh dist/install.sh
+          chmod +x dist/install.sh
+          cp packaging/pangan.desktop dist/pangan.desktop
+
+      - name: Generate release notes + checksums
+        env:
+          GITHUB_REF_NAME: ${{ github.event.workflow_run.head_branch }}
+          GITHUB_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: python3 .github/scripts/generate_release_notes.py
+
+      - name: Show generated notes
+        run: |
+          head -30 release_body.md
+          echo '--- SHA256SUMS.txt ---'
+          cat SHA256SUMS.txt
+          echo '--- LATEST_VERSION ---'
+          cat LATEST_VERSION
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.workflow_run.head_branch }}
+          target_commitish: ${{ github.event.workflow_run.head_sha }}
+          body_path: release_body.md
+          fail_on_unmatched_files: true
+          files: |
+            dist/**
+            SHA256SUMS.txt
+            LATEST_VERSION

@@ -44,12 +44,13 @@ CATEGORIES = [
 ASSETS = {
     "pangan-linux-x86_64": "Linux · x86_64 (binary)",
     "pangan-linux-aarch64": "Linux · ARM64 (binary)",
+    "pangan-linux-amd64.deb": "Linux · x86_64 (.deb installer)",
+    "pangan-linux-arm64.deb": "Linux · ARM64 (.deb installer)",
     "pangan-windows-x86_64.exe": "Windows · x86_64 (portable exe)",
     "pangan-windows-aarch64.exe": "Windows · ARM64 (portable exe)",
     "pangan-macos-arm64": "macOS · Apple Silicon",
     "pangan-macos-x86_64": "macOS · Intel",
-    "pangan-android-arm64.apk": "Android · ARM64 APK",
-    "pangan-android-x86_64.apk": "Android · x86_64 APK",
+    "pangan-android-universal.apk": "Android · Universal APK (arm64 + x86_64)",
     "pangan-ios-simulator.app.zip": "iOS · Simulator",
     "install.sh": "Linux installer helper",
     "pangan.desktop": "Linux desktop entry (for menu integration)",
@@ -182,7 +183,12 @@ def main():
     B.append("")
     B.append("### 🚀 Install")
     B.append("")
-    B.append("**Linux** — make executable and run in place or install:")
+    B.append("**Linux** — the `.deb` installs with your package manager (Debian/Ubuntu):")
+    B.append("```bash")
+    B.append("sudo apt install ./pangan-linux-amd64.deb")
+    B.append("```")
+    B.append("")
+    B.append("Or run the portable binary in place (no install):")
     B.append("```bash")
     B.append("chmod +x pangan-linux-x86_64")
     B.append("sudo mv pangan-linux-x86_64 /usr/local/bin/pangan")
